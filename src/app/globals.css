@@ -1,0 +1,38 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply bg-slate-50 text-slate-800 antialiased;
+  }
+
+  ::selection {
+    @apply bg-azul-claro text-azul-escuro;
+  }
+
+  :focus-visible {
+    @apply outline-none ring-2 ring-azul-principal/30 ring-offset-2;
+  }
+}
+
+@layer utilities {
+  .scrollbar-suave {
+    scrollbar-width: thin;
+    scrollbar-color: #cbd5e1 transparent;
+  }
+
+  .scrollbar-suave::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  .scrollbar-suave::-webkit-scrollbar-thumb {
+    @apply rounded-full bg-slate-300;
+  }
+}
