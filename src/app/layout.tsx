@@ -3,7 +3,7 @@ import './globals.css';
 
 export const metadata: Metadata = {
   title: {
-    default: 'Dream Tech — Gestão Académica',
+    default: 'Dream — Gestão Académica',
     template: '%s · Dream Tech',
   },
   description:

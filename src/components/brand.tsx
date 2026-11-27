@@ -30,7 +30,7 @@ export function Brand({
               escuro ? 'text-white' : 'text-azul-escuro',
             )}
           >
-            Dream Tech
+            APEC
           </span>
           <span
             className={cn(
@@ -38,7 +38,7 @@ export function Brand({
               escuro ? 'text-blue-200' : 'text-slate-500',
             )}
           >
-            Associação
+            Associação para promocao do emprego 
           </span>
         </span>
       ) : null}
