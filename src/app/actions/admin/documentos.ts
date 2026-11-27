@@ -7,6 +7,7 @@ import { removerFicheiro } from '@/lib/storage';
 import { documentoUtilSchema } from '@/lib/validations';
 import {
   criarCaminhoDocumentoUtil,
+  validarConteudoDocumentoUtil,
   validarDocumentoUtil,
 } from '@/lib/uploads';
 import {
@@ -44,6 +45,11 @@ export async function carregarDocumentoUtil(
     return falha(erroFicheiro ?? 'Seleccione um ficheiro.', {
       ficheiro: [erroFicheiro ?? 'Seleccione um ficheiro.'],
     });
+  }
+
+  const erroConteudo = await validarConteudoDocumentoUtil(arquivo);
+  if (erroConteudo) {
+    return falha(erroConteudo, { ficheiro: [erroConteudo] });
   }
 
   const admin = createAdminClient();

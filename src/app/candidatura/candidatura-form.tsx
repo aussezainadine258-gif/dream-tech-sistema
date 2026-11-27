@@ -22,6 +22,7 @@ import {
   inputClasses,
 } from '@/components/ui/input';
 import { SubmitButton } from '@/components/ui/submit-button';
+import { Turnstile } from '@/components/security/turnstile';
 import { estadoInicial } from '@/lib/action-utils';
 import { PROVINCIAS } from '@/lib/constants';
 import { formatarNumero } from '@/lib/format';
@@ -413,6 +414,8 @@ export function CandidaturaForm({
           </Campo>
         </div>
       </div>
+
+      <Turnstile resetKey={estado} />
 
       <div className="flex flex-col gap-3 border-t border-slate-100 pt-5 sm:flex-row sm:items-center sm:justify-between">
         <FieldHint className="max-w-sm">

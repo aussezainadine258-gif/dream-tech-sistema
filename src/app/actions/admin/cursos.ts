@@ -63,7 +63,11 @@ export async function criarCurso(
         nome: ['Já existe um curso com este nome.'],
       });
     }
-    return falha('Não foi possível criar o curso. Tente novamente.');
+    return falha(
+      process.env.NODE_ENV === 'development'
+        ? `Não foi possível criar o curso: ${error.message}`
+        : 'Não foi possível criar o curso. Tente novamente.',
+    );
   }
 
   revalidarCursos(data.id);

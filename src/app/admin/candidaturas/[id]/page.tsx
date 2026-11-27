@@ -59,13 +59,23 @@ export default async function RevisaoCandidaturaPage({
   const { id } = await params;
   const supabase = await createClient();
 
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('estudantes')
     .select(
       '*, utilizadores!inner (*), documentos_estudante (*), matriculas (*, cursos (*), turmas (*))',
     )
     .eq('id', id)
     .maybeSingle();
+
+  if (error) {
+    console.error('[admin/candidaturas] Falha ao carregar estudante:', {
+      id,
+      mensagem: error.message,
+      codigo: error.code,
+      detalhe: error.details,
+      sugestao: error.hint,
+    });
+  }
 
   if (!data) notFound();
 

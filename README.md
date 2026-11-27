@@ -41,7 +41,11 @@ Requisitos: **Node.js 18.18+** (recomendado 20 LTS) e npm.
 │  ├─ migrations/
 │  │  ├─ 0001_schema.sql        # Tabelas, enums, funções e triggers
 │  │  ├─ 0002_rls.sql           # Row Level Security (políticas por perfil)
-│  │  └─ 0003_storage.sql       # Buckets privados e políticas de Storage
+│  │  ├─ 0003_storage.sql       # Buckets privados e políticas de Storage
+│  │  ├─ 0004_service_role_grants.sql
+│  │  ├─ 0005_admin_acesso.sql  # Perfis activos + is_admin() sem recursão
+│  │  └─ 0006_reforco_seguranca.sql
+│  ├─ diagnostico_candidaturas.sql
 │  └─ seed.sql                  # Cursos/turmas de demonstração (opcional)
 └─ src/
    ├─ middleware.ts             # Renovação de sessão + protecção de rotas
@@ -79,6 +83,7 @@ Requisitos: **Node.js 18.18+** (recomendado 20 LTS) e npm.
    │  ├─ app-shell.tsx          # Sidebar desktop, drawer e bottom nav mobile
    │  ├─ brand.tsx
    │  ├─ forms/                 # Formulários cliente (useActionState)
+   │  ├─ security/              # Widget Cloudflare Turnstile
    │  └─ ui/                    # button, card, badge, alert, input, etc.
    ├─ lib/
    │  ├─ auth.ts                # Sessão e guards (admin/aluno)
@@ -86,7 +91,9 @@ Requisitos: **Node.js 18.18+** (recomendado 20 LTS) e npm.
    │  ├─ supabase/server.ts     # Cliente com cookies
    │  ├─ supabase/admin.ts      # Cliente service_role (apenas servidor)
    │  ├─ storage.ts             # URLs assinadas e remoção de ficheiros
-   │  ├─ uploads.ts             # Validação de ficheiros e caminhos
+   │  ├─ uploads.ts             # Validação de ficheiros (extensão, MIME e magic bytes)
+   │  ├─ rate-limit.ts          # Limite de tentativas por IP/acção
+   │  ├─ turnstile.ts           # Verificação server-side do CAPTCHA
    │  ├─ validations.ts         # Esquemas Zod
    │  ├─ notificacoes.ts        # Notificações internas
    │  ├─ format.ts              # Datas, MZN, iniciais
@@ -100,7 +107,13 @@ Requisitos: **Node.js 18.18+** (recomendado 20 LTS) e npm.
 ## 3. Esquema da base de dados (resumo)
 
 As migrações em `supabase/migrations` criam todo o esquema. Executar **por esta
-ordem**: `0001_schema.sql` → `0002_rls.sql` → `0003_storage.sql`.
+ordem**: `0001_schema.sql` → `0002_rls.sql` → `0003_storage.sql` →
+`0004_service_role_grants.sql` → `0005_admin_acesso.sql` →
+`0006_reforco_seguranca.sql`.
+
+> A `0006` assume que a `0005` já foi aplicada: as políticas de turmas/aulas
+> usam `is_admin()`, que na `0005` passa a ler `perfis_activos` (sem recursão).
+> Execute sempre `0005` antes de `0006`.
 
 ### Enumerações
 
@@ -118,6 +131,8 @@ ordem**: `0001_schema.sql` → `0002_rls.sql` → `0003_storage.sql`.
 | Tabela | Descrição |
 | --- | --- |
 | `utilizadores` | Perfil espelho de `auth.users` (`nome`, `email`, `perfil`, `ativo`). A palavra-passe é gerida pelo Supabase Auth. |
+| `perfis_activos` | Tabela interna (sem RLS nem grants para clientes) que espelha o perfil activo; é lida por `is_admin()`/`is_formador()` para evitar recursão de políticas. |
+| `tentativas_acesso` | Registo de tentativas para o rate limiting (IP/acção); sem RLS e acessível apenas ao `service_role`. |
 | `estudantes` | Dados académicos do aluno (`numero_estudante`, BI, telefone, morada). |
 | `documentos_estudante` | 1 registo por tipo (`BI`/`FOTO`/`CERTIFICADO`); guarda **apenas o caminho** no bucket `documentos` e o estado de validação. |
 | `cursos` | Cursos de curta duração com carga horária, nota/frequência mínimas e pré-requisitos. |
@@ -144,35 +159,66 @@ ordem**: `0001_schema.sql` → `0002_rls.sql` → `0003_storage.sql`.
   `proteger_notificacao()` — impedem que um aluno altere campos sensíveis
   (perfil, estado de validação, número de estudante, etc.).
 - `current_perfil()`, `is_admin()`, `is_formador()` — auxiliares para RLS.
+- `sincronizar_perfil_activo()` — mantém `perfis_activos` alinhado com
+  `utilizadores` (trigger `trg_sincronizar_perfil_activo`).
+- `consumir_rate_limit(chave, acção, limite, janela)` — rate limiting atómico
+  (security definer, apenas `service_role`).
+- `pode_ver_turma(turma_id)` — autoriza admin, formador da turma e estudantes
+  com matrícula nessa turma; usada pelas políticas de `turmas` e `aulas`.
 
 ### Storage
 
 - Bucket **`documentos`** (privado, 6 MB): documentos dos candidatos/estudantes.
   Cada aluno só acede à sua pasta (`<uid>/...`); a secretaria acede a todos.
 - Bucket **`documentos-uteis`** (privado, 20 MB): documentos publicados pela
-  secretaria; leitura para utilizadores autenticados.
+  secretaria. A leitura directa no Storage é **exclusiva do administrador**;
+  o aluno recebe apenas URLs assinadas geradas no servidor, e só para
+  registos com `publico = true`.
 - A base de dados guarda **apenas o caminho**; os links de download são URLs
-  assinados gerados no servidor após validação de permissões.
+  assinados gerados no servidor após validação de permissões (1 hora).
 
 ---
 
 ## 4. Segurança (RLS)
 
-Todas as tabelas têm **Row Level Security** ativada. Resumo:
+Todas as tabelas de negócio têm **Row Level Security** ativada. As tabelas
+internas `perfis_activos` e `tentativas_acesso` têm RLS desactivada de propósito
+e não têm grants para clientes (só o `service_role` as lê). Resumo:
 
 - **Aluno:** vê apenas o seu perfil, estudante, documentos, matrículas,
   conversas, mensagens e notificações.
 - **Admin:** acesso total à gestão académica, documental e de comunicação.
 - **Formador:** leitura de estudantes/matrículas/documentos das suas turmas e
   escrita de notas (estrutura preparada; interface numa fase seguinte).
-- **Público (anon):** apenas cursos/disciplinas ativos e inserção de pedidos de
-  contacto.
+- **Público (anon):** apenas cursos/disciplinas ativos. O antigo INSERT directo
+  em `pedidos_contacto` foi removido na migração `0006`; os pedidos passam
+  exclusivamente pela Server Action (service role + Zod).
+- **Turmas e aulas:** visíveis apenas ao administrador, ao formador da turma e
+  a estudantes com matrícula nessa turma (função `pode_ver_turma`).
 - O cliente **service_role** é usado exclusivamente em Server Actions
   (candidatura pública, uploads e notificações) e nunca é exposto ao browser.
 
 As rotas `/portal` e `/admin` são protegidas no `middleware` e novamente
 validadas no servidor (`requireAluno`, `requireAdmin`), incluindo o estado
 `ativo` do utilizador.
+
+### 4.1. Protecções adicionais (migração 0006)
+
+- **Rate limiting:** `public.consumir_rate_limit` (security definer, só
+  `service_role`) limita por IP/acção a candidatura, o contacto e o login.
+  Em login há também um limite por conta (IP + e-mail).
+- **CAPTCHA:** Cloudflare Turnstile no formulário de candidatura, no contacto
+  e no login. O token é validado no servidor (`src/lib/turnstile.ts`); as
+  chaves ficam em `NEXT_PUBLIC_TURNSTILE_SITE_KEY` e `TURNSTILE_SECRET_KEY`.
+- **Uploads:** além de extensão e `file.type`, o conteúdo é validado pelos
+  *magic bytes* (`src/lib/uploads.ts`): PDF (`%PDF`), JPEG, PNG, ZIP (docx/xlsx)
+  e OLE (doc/xls). Ficheiros cujo conteúdo não corresponda ao tipo são rejeitados.
+- **Storage:** o bucket `documentos-uteis` só é legível directamente pelo
+  administrador; o aluno recebe URLs assinadas (service role) apenas para
+  documentos com `publico = true`.
+- Se a migração `0006` ainda não estiver aplicada, o rate limiting falha em
+  modo aberto (regista o erro e permite o pedido) para não bloquear o acesso;
+  a protecção só fica efectiva depois de a executar.
 
 ---
 
@@ -193,10 +239,15 @@ Supabase (**Settings → API**):
 NEXT_PUBLIC_SUPABASE_URL=https://o-seu-projecto.supabase.co
 NEXT_PUBLIC_SUPABASE_ANON_KEY=...
 SUPABASE_SERVICE_ROLE_KEY=...
+
+# Cloudflare Turnstile (CAPTCHA)
+NEXT_PUBLIC_TURNSTILE_SITE_KEY=...
+TURNSTILE_SECRET_KEY=...
 ```
 
-> `SUPABASE_SERVICE_ROLE_KEY` é secreta. Nunca a coloque em código cliente nem
-> a versione no Git.
+> `SUPABASE_SERVICE_ROLE_KEY` e `TURNSTILE_SECRET_KEY` são secretas. Nunca as
+> coloque em código cliente nem as versione no Git. A `NEXT_PUBLIC_*` é pública
+> por desenho (é usada pelo widget no browser).
 
 ### 5.3. Criar o projeto Supabase
 
@@ -205,6 +256,9 @@ SUPABASE_SERVICE_ROLE_KEY=...
    1. `supabase/migrations/0001_schema.sql`
    2. `supabase/migrations/0002_rls.sql`
    3. `supabase/migrations/0003_storage.sql`
+   4. `supabase/migrations/0004_service_role_grants.sql`
+   5. `supabase/migrations/0005_admin_acesso.sql`
+   6. `supabase/migrations/0006_reforco_seguranca.sql`
 3. (Opcional) Execute `supabase/seed.sql` para carregar cursos, módulos e uma
    turma de demonstração.
 4. Em **Authentication → Providers → Email**, mantenha o e-mail ativado.
@@ -213,6 +267,10 @@ SUPABASE_SERVICE_ROLE_KEY=...
    processo.
 6. Em **Authentication → URL Configuration**, defina o **Site URL** (por exemplo
    `http://localhost:3000` em desenvolvimento) e adicione o domínio de produção.
+7. (Recomendado em produção) Crie um *site* em
+   [Cloudflare Turnstile](https://dash.cloudflare.com/) e copie a **site key**
+   e a **secret key** para `NEXT_PUBLIC_TURNSTILE_SITE_KEY` e
+   `TURNSTILE_SECRET_KEY`. Sem as duas, o CAPTCHA é ignorado.
 
 ### 5.4. Criar o primeiro administrador
 
@@ -337,6 +395,15 @@ npm start        # servir o build
   interface será entregue numa fase posterior; por agora, `/acesso-restrito`
   explica a situação.
 - Os documentos são privados. Os links de download expiram ao fim de 1 hora.
+- O bucket `documentos-uteis` não é legível directamente por alunos; a entrega
+  é feita por URL assinada gerada no servidor, apenas para `publico = true`.
+- Os uploads são validados por extensão, MIME e *magic bytes*. Ainda assim, um
+  ficheiro PDF/Office pode conter conteúdo malicioso: a origem é sempre a
+  secretaria (documentos úteis) ou o próprio candidato, e o download é servido
+  como anexo/ficheiro, nunca como HTML.
+- O rate limiting depende da migração `0006` e da chave `service_role` válida.
+  Sem eles, os pedidos são permitidos e o erro fica registado no servidor.
+- O CAPTCHA Turnstile só é aplicado quando **as duas** chaves estão definidas.
 - Recomenda-se configurar SMTP próprio no Supabase para e-mails de recuperação de
   palavra-passe em produção.
 

@@ -16,6 +16,7 @@ import {
   Users,
 } from 'lucide-react';
 import { Brand } from '@/components/brand';
+import { HeroImagem } from '@/components/hero-imagem';
 import { buttonClasses } from '@/components/ui/button';
 import { createClient } from '@/lib/supabase/server';
 import { SITE } from '@/lib/constants';
@@ -97,9 +98,11 @@ export default async function PaginaInicial() {
       <main>
         {/* Hero */}
         <section className="relative overflow-hidden bg-azul-escuro">
+          <HeroImagem />
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#1E3A8A]/90 to-[#1D4ED8]/90 sm:from-[#1E3A8A]/95 sm:to-[#1D4ED8]/70" />
           <div className="pointer-events-none absolute -right-32 -top-32 h-[28rem] w-[28rem] rounded-full bg-azul-principal/40 blur-3xl" />
           <div className="pointer-events-none absolute -bottom-40 -left-24 h-[26rem] w-[26rem] rounded-full bg-blue-500/20 blur-3xl" />
-          <div className="relative mx-auto grid max-w-7xl items-center gap-14 px-4 py-16 sm:px-6 lg:grid-cols-[1.1fr_0.9fr] lg:px-8 lg:py-24">
+          <div className="relative z-10 mx-auto grid max-w-7xl items-center gap-14 px-4 py-16 sm:px-6 lg:grid-cols-[1.1fr_0.9fr] lg:px-8 lg:py-24">
             <div className="animate-aparecer">
               <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3.5 py-1.5 text-xs font-medium text-blue-100">
                 <MapPin className="h-3.5 w-3.5" />
@@ -118,10 +121,11 @@ export default async function PaginaInicial() {
                   href="/candidatura"
                   className={buttonClasses({
                     size: 'lg',
-                    className: 'bg-white text-azul-escuro hover:bg-blue-50',
+                    className:
+                      '!bg-white !text-azul-escuro hover:!bg-blue-50',
                   })}
                 >
-                  Iniciar candidatura
+                  Fazer candidatura
                   <ArrowRight className="h-4 w-4" />
                 </Link>
                 <Link

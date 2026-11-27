@@ -12,6 +12,7 @@ import {
   Plus,
   Users,
 } from 'lucide-react';
+import { Alert } from '@/components/ui/alert';
 import { Badge, EstadoBadge } from '@/components/ui/badge';
 import { buttonClasses } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -28,22 +29,31 @@ export const metadata: Metadata = {
   title: 'Painel administrativo',
 };
 
-interface FilaEstudante {
+interface EstudanteResumo {
   id: string;
   numero_estudante: string | null;
   criado_em: string;
-  utilizadores: { nome: string; email: string } | { nome: string; email: string }[];
-  matriculas:
-    | {
-        id: string;
-        estado: string;
-        cursos: { nome: string } | { nome: string }[] | null;
-      }[]
-    | null;
+  utilizadores:
+    | { nome: string; email: string }
+    | { nome: string; email: string }[];
   documentos_estudante:
     | { estado_validacao: string }[]
     | { estado_validacao: string }
     | null;
+}
+
+/**
+ * A fila é lida a partir de `matriculas` (e não de `estudantes`), para que a
+ * candidatura apareça mesmo quando ainda não tem turma atribuída
+ * (`turma_id` nulo). O curso vem da própria matrícula.
+ */
+interface MatriculaFila {
+  id: string;
+  estado: string;
+  criado_em: string;
+  cursos: { nome: string } | { nome: string }[] | null;
+  turmas: { codigo: string } | { codigo: string }[] | null;
+  estudantes: EstudanteResumo | EstudanteResumo[] | null;
 }
 
 interface ConversaResumo {
@@ -70,13 +80,13 @@ export default async function AdminDashboardPage() {
   const supabase = await createClient();
 
   const [
-    { count: candidaturasPendentes },
-    { count: documentosPendentes },
+    { count: candidaturasPendentes, error: erroCandidaturas },
+    { count: documentosPendentes, error: erroDocumentos },
     { count: estudantesAtivos },
     { count: cursosAtivos },
     { count: mensagensAbertas },
     { count: pedidosNovos },
-    { data: filaData },
+    { data: filaData, error: erroFila },
     { data: conversasData },
   ] = await Promise.all([
     supabase
@@ -104,11 +114,11 @@ export default async function AdminDashboardPage() {
       .select('id', { count: 'exact', head: true })
       .eq('estado', 'novo'),
     supabase
-      .from('estudantes')
+      .from('matriculas')
       .select(
-        'id, numero_estudante, criado_em, utilizadores!inner (nome, email), matriculas!inner (id, estado, cursos (nome)), documentos_estudante (estado_validacao)',
+        'id, estado, criado_em, cursos (nome), turmas (codigo), estudantes!inner (id, numero_estudante, criado_em, utilizadores!inner (nome, email), documentos_estudante (estado_validacao))',
       )
-      .eq('matriculas.estado', 'pendente')
+      .eq('estado', 'pendente')
       .order('criado_em', { ascending: false })
       .limit(5),
     supabase
@@ -120,7 +130,19 @@ export default async function AdminDashboardPage() {
       .limit(5),
   ]);
 
-  const fila = (filaData as FilaEstudante[]) ?? [];
+  const erroCarga = erroCandidaturas ?? erroDocumentos ?? erroFila ?? null;
+  if (erroCarga) {
+    console.error('[admin] Falha ao carregar candidaturas/documentos:', {
+      candidaturas: erroCandidaturas?.message,
+      documentos: erroDocumentos?.message,
+      fila: erroFila?.message,
+      codigo: erroCarga.code,
+      detalhe: erroCarga.details,
+      sugestao: erroCarga.hint,
+    });
+  }
+
+  const fila = (filaData as MatriculaFila[] | null) ?? [];
   const conversas = (conversasData as ConversaResumo[]) ?? [];
 
   return (
@@ -147,6 +169,12 @@ export default async function AdminDashboardPage() {
           </>
         }
       />
+
+      {erroCarga ? (
+        <Alert tone="error" titulo="Não foi possível carregar candidaturas">
+          {erroCarga.message}
+        </Alert>
+      ) : null}
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         <StatCard
@@ -212,11 +240,15 @@ export default async function AdminDashboardPage() {
               />
             ) : (
               <ul className="divide-y divide-slate-100">
-                {fila.map((estudante) => {
+                {fila.map((matricula) => {
+                  const estudante = Array.isArray(matricula.estudantes)
+                    ? matricula.estudantes[0]
+                    : matricula.estudantes;
+                  if (!estudante) return null;
+
                   const utilizador = Array.isArray(estudante.utilizadores)
                     ? estudante.utilizadores[0]
                     : estudante.utilizadores;
-                  const matricula = estudante.matriculas?.[0];
                   const documentos = Array.isArray(
                     estudante.documentos_estudante,
                   )
@@ -228,7 +260,7 @@ export default async function AdminDashboardPage() {
                   ).length;
 
                   return (
-                    <li key={estudante.id}>
+                    <li key={matricula.id}>
                       <Link
                         href={`/admin/candidaturas/${estudante.id}`}
                         className="group flex items-center gap-3 py-3.5 first:pt-0 last:pb-0"
@@ -241,8 +273,8 @@ export default async function AdminDashboardPage() {
                             {utilizador?.nome ?? 'Estudante'}
                           </p>
                           <p className="truncate text-xs text-slate-500">
-                            {nomeRelacao(matricula?.cursos)} ·{' '}
-                            {formatarData(estudante.criado_em)}
+                            {nomeRelacao(matricula.cursos)} ·{' '}
+                            {formatarData(matricula.criado_em)}
                           </p>
                         </div>
                         <div className="hidden items-center gap-2 sm:flex">

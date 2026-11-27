@@ -6,6 +6,7 @@ import { enviarContacto } from '@/app/actions/estudante';
 import { Alert } from '@/components/ui/alert';
 import { Campo, Input, Textarea } from '@/components/ui/input';
 import { SubmitButton } from '@/components/ui/submit-button';
+import { Turnstile } from '@/components/security/turnstile';
 import { estadoInicial } from '@/lib/action-utils';
 
 export function ContactoForm({
@@ -105,6 +106,8 @@ export function ContactoForm({
           aria-invalid={Boolean(estado.fieldErrors?.mensagem)}
         />
       </Campo>
+
+      <Turnstile resetKey={estado} />
 
       <div className="flex justify-end">
         <SubmitButton pendingText="A enviar…">

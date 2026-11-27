@@ -5,6 +5,8 @@ import { redirect } from 'next/navigation';
 import { requireAluno, requireSessao, getEstudanteDoUtilizador } from '@/lib/auth';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { consumirRateLimit } from '@/lib/rate-limit';
+import { verificarTurnstile } from '@/lib/turnstile';
 import { notificarAdmins } from '@/lib/notificacoes';
 import { removerFicheiro } from '@/lib/storage';
 import { NOMES_DOCUMENTOS } from '@/lib/constants';
@@ -15,6 +17,7 @@ import {
 } from '@/lib/validations';
 import {
   criarCaminhoDocumento,
+  validarConteudoDocumento,
   validarFicheiroDocumento,
 } from '@/lib/uploads';
 import {
@@ -52,6 +55,11 @@ export async function reenviarDocumento(
     return falha(erroFicheiro ?? 'Seleccione um ficheiro.', {
       ficheiro: [erroFicheiro ?? 'Seleccione um ficheiro.'],
     });
+  }
+
+  const erroConteudo = await validarConteudoDocumento(ficheiroDoc, tipo);
+  if (erroConteudo) {
+    return falha(erroConteudo, { ficheiro: [erroConteudo] });
   }
 
   const admin = createAdminClient();
@@ -272,6 +280,29 @@ export async function enviarContacto(
   _estadoAnterior: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
+  const limite = await consumirRateLimit({
+    acao: 'contacto',
+    limite: 5,
+    janelaSegundos: 10 * 60,
+  });
+
+  if (!limite.permitido) {
+    return falha(
+      'Recebemos demasiados pedidos deste endereço. Aguarde alguns minutos e tente novamente.',
+    );
+  }
+
+  const captcha = await verificarTurnstile(
+    texto(formData, 'cf-turnstile-response'),
+    limite.ip,
+  );
+
+  if (!captcha.ok) {
+    return falha(
+      'A verificação de segurança falhou. Recarregue a página e tente novamente.',
+    );
+  }
+
   const validacao = contactoPublicoSchema.safeParse({
     nome: texto(formData, 'nome'),
     email: texto(formData, 'email'),

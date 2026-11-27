@@ -7,6 +7,7 @@ import { entrar } from '@/app/actions/auth';
 import { Alert } from '@/components/ui/alert';
 import { Campo, Input } from '@/components/ui/input';
 import { SubmitButton } from '@/components/ui/submit-button';
+import { Turnstile } from '@/components/security/turnstile';
 import { estadoInicial } from '@/lib/action-utils';
 
 export function LoginForm() {
@@ -69,6 +70,8 @@ export function LoginForm() {
           </button>
         </div>
       </Campo>
+
+      <Turnstile resetKey={estado} />
 
       <SubmitButton
         className="w-full"

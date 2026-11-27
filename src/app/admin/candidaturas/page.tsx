@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ClipboardCheck, FileCheck2, FileWarning, Search } from 'lucide-react';
+import { Alert } from '@/components/ui/alert';
 import { Badge, EstadoBadge } from '@/components/ui/badge';
 import { buttonClasses } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -19,19 +20,10 @@ export const metadata: Metadata = {
 
 type Filtro = 'pendente' | 'ativa' | 'todas';
 
-interface MatriculaFila {
-  id: string;
-  estado: string;
-  criado_em: string;
-  cursos: { nome: string } | { nome: string }[] | null;
-  turmas: { codigo: string } | { codigo: string }[] | null;
-}
-
 interface EstudanteFila {
   id: string;
   numero_estudante: string | null;
   telefone: string | null;
-  criado_em: string;
   utilizadores:
     | { nome: string; email: string }
     | { nome: string; email: string }[];
@@ -39,7 +31,20 @@ interface EstudanteFila {
     | { tipo: string; estado_validacao: EstadoDocumento }[]
     | { tipo: string; estado_validacao: EstadoDocumento }
     | null;
-  matriculas: MatriculaFila[] | null;
+}
+
+/**
+ * A lista é construída a partir de `matriculas`, para não perder candidaturas
+ * sem turma (`turma_id` nulo). O curso vem da matrícula; a turma é opcional
+ * (left join), por isso o PostgREST devolve `turmas: null` quando não existe.
+ */
+interface MatriculaLinha {
+  id: string;
+  estado: string;
+  criado_em: string;
+  cursos: { nome: string } | { nome: string }[] | null;
+  turmas: { codigo: string } | { codigo: string }[] | null;
+  estudantes: EstudanteFila | EstudanteFila[] | null;
 }
 
 const TABS: { valor: Filtro; label: string }[] = [
@@ -48,13 +53,13 @@ const TABS: { valor: Filtro; label: string }[] = [
   { valor: 'todas', label: 'Todas' },
 ];
 
-function nomeCurso(valor: MatriculaFila['cursos']): string {
+function nomeCurso(valor: MatriculaLinha['cursos']): string {
   if (!valor) return 'Curso';
   if (Array.isArray(valor)) return valor[0]?.nome ?? 'Curso';
   return valor.nome;
 }
 
-function codigoTurma(valor: MatriculaFila['turmas']): string | null {
+function codigoTurma(valor: MatriculaLinha['turmas']): string | null {
   if (!valor) return null;
   if (Array.isArray(valor)) return valor[0]?.codigo ?? null;
   return valor.codigo;
@@ -75,19 +80,19 @@ export default async function AdminCandidaturasPage({
   const supabase = await createClient();
 
   let consulta = supabase
-    .from('estudantes')
+    .from('matriculas')
     .select(
-      'id, numero_estudante, telefone, criado_em, utilizadores!inner (nome, email), documentos_estudante (tipo, estado_validacao), matriculas!inner (id, estado, criado_em, cursos (nome), turmas (codigo))',
+      'id, estado, criado_em, cursos (nome), turmas (codigo), estudantes!inner (id, numero_estudante, telefone, utilizadores!inner (nome, email), documentos_estudante (tipo, estado_validacao))',
     )
     .order('criado_em', { ascending: false });
 
   if (filtro !== 'todas') {
-    consulta = consulta.eq('matriculas.estado', filtro);
+    consulta = consulta.eq('estado', filtro);
   }
 
   const [
-    { data },
-    { count: totalPendentes },
+    { data, error: erroLista },
+    { count: totalPendentes, error: erroPendentes },
     { count: totalAtivas },
     { count: totalTodas },
   ] = await Promise.all([
@@ -103,18 +108,32 @@ export default async function AdminCandidaturasPage({
     supabase.from('matriculas').select('id', { count: 'exact', head: true }),
   ]);
 
-  const estudantes = (data as EstudanteFila[]) ?? [];
-  const linhas = estudantes
-    .flatMap((estudante) =>
-      (estudante.matriculas ?? []).map((matricula) => ({
-        estudante,
-        matricula,
-      })),
-    )
+  const erroCarga = erroLista ?? erroPendentes ?? null;
+  if (erroCarga) {
+    console.error('[admin/candidaturas] Falha ao carregar matrículas:', {
+      lista: erroLista?.message,
+      pendentes: erroPendentes?.message,
+      codigo: erroCarga.code,
+      detalhe: erroCarga.details,
+      sugestao: erroCarga.hint,
+    });
+  }
+
+  const linhas = ((data as MatriculaLinha[] | null) ?? [])
+    .map((matricula) => {
+      const estudante = Array.isArray(matricula.estudantes)
+        ? matricula.estudantes[0]
+        : matricula.estudantes;
+      if (!estudante) return null;
+      if (filtro !== 'todas' && matricula.estado !== filtro) return null;
+      return { estudante, matricula };
+    })
     .filter(
-      ({ matricula }) => filtro === 'todas' || matricula.estado === filtro,
-    )
-    .sort((a, b) => b.matricula.criado_em.localeCompare(a.matricula.criado_em));
+      (
+        linha,
+      ): linha is { estudante: EstudanteFila; matricula: MatriculaLinha } =>
+        linha !== null,
+    );
 
   const totais: Record<Filtro, number> = {
     pendente: totalPendentes ?? 0,
@@ -128,6 +147,12 @@ export default async function AdminCandidaturasPage({
         titulo="Candidaturas"
         descricao="Revise a documentação, aprove ou rejeite documentos e active as matrículas aprovadas."
       />
+
+      {erroCarga ? (
+        <Alert tone="error" titulo="Não foi possível carregar as candidaturas">
+          {erroCarga.message}
+        </Alert>
+      ) : null}
 
       <div className="flex flex-wrap gap-2">
         {TABS.map((tab) => {

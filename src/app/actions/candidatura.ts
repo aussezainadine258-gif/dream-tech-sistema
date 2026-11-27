@@ -1,9 +1,12 @@
 'use server';
 
 import { createAdminClient } from '@/lib/supabase/admin';
+import { consumirRateLimit } from '@/lib/rate-limit';
+import { verificarTurnstile } from '@/lib/turnstile';
 import { candidaturaSchema } from '@/lib/validations';
 import {
   criarCaminhoDocumento,
+  validarConteudoDocumento,
   validarFicheiroDocumento,
 } from '@/lib/uploads';
 import {
@@ -24,6 +27,29 @@ export async function submeterCandidatura(
   _estadoAnterior: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
+  const limite = await consumirRateLimit({
+    acao: 'candidatura',
+    limite: 5,
+    janelaSegundos: 10 * 60,
+  });
+
+  if (!limite.permitido) {
+    return falha(
+      'Recebemos demasiados pedidos deste endereço. Aguarde alguns minutos e tente novamente.',
+    );
+  }
+
+  const captcha = await verificarTurnstile(
+    texto(formData, 'cf-turnstile-response'),
+    limite.ip,
+  );
+
+  if (!captcha.ok) {
+    return falha(
+      'A verificação de segurança falhou. Recarregue a página e tente novamente.',
+    );
+  }
+
   const validacao = candidaturaSchema.safeParse({
     nome: texto(formData, 'nome'),
     email: texto(formData, 'email'),
@@ -53,6 +79,12 @@ export async function submeterCandidatura(
     const erro = validarFicheiroDocumento(ficheiros[tipo], tipo);
     if (erro) {
       errosFicheiros[`doc_${tipo.toLowerCase()}`] = [erro];
+      continue;
+    }
+
+    const erroConteudo = await validarConteudoDocumento(ficheiros[tipo], tipo);
+    if (erroConteudo) {
+      errosFicheiros[`doc_${tipo.toLowerCase()}`] = [erroConteudo];
     }
   }
 

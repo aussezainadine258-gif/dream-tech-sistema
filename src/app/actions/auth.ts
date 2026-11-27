@@ -2,6 +2,8 @@
 
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
+import { consumirRateLimit } from '@/lib/rate-limit';
+import { verificarTurnstile } from '@/lib/turnstile';
 import { loginSchema } from '@/lib/validations';
 import {
   errosDeZod,
@@ -14,6 +16,29 @@ export async function entrar(
   _estadoAnterior: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
+  const limiteIp = await consumirRateLimit({
+    acao: 'login_ip',
+    limite: 10,
+    janelaSegundos: 60,
+  });
+
+  if (!limiteIp.permitido) {
+    return falha(
+      'Demasiadas tentativas de início de sessão. Aguarde um minuto e tente novamente.',
+    );
+  }
+
+  const captcha = await verificarTurnstile(
+    texto(formData, 'cf-turnstile-response'),
+    limiteIp.ip,
+  );
+
+  if (!captcha.ok) {
+    return falha(
+      'A verificação de segurança falhou. Recarregue a página e tente novamente.',
+    );
+  }
+
   const validacao = loginSchema.safeParse({
     email: texto(formData, 'email'),
     password: texto(formData, 'password'),
@@ -21,6 +46,19 @@ export async function entrar(
 
   if (!validacao.success) {
     return errosDeZod(validacao.error);
+  }
+
+  const limiteEmail = await consumirRateLimit({
+    acao: 'login_email',
+    limite: 5,
+    janelaSegundos: 5 * 60,
+    chave: validacao.data.email,
+  });
+
+  if (!limiteEmail.permitido) {
+    return falha(
+      'Demasiadas tentativas para esta conta. Aguarde alguns minutos e tente novamente.',
+    );
   }
 
   const supabase = await createClient();
