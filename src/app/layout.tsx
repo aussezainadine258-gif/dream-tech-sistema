@@ -3,11 +3,11 @@ import './globals.css';
 
 export const metadata: Metadata = {
   title: {
-    default: 'Dream — Gestão Académica',
-    template: '%s · Dream Tech',
+    default: 'APEC — Gestão Académica',
+    template: '%s · APEC',
   },
   description:
-    'Plataforma de gestão académica e financeira da associação Dream Tech. Candidaturas, documentos, mensagens e acompanhamento do percurso formativo.',
+    'Plataforma de gestão académica e financeira da associação APEC. Candidaturas, documentos, mensagens e acompanhamento do percurso formativo.',
 };
 
 export const viewport: Viewport = {

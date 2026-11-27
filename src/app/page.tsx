@@ -28,7 +28,7 @@ export const dynamic = 'force-dynamic';
 export const metadata: Metadata = {
   title: 'Formação de curta duração',
   description:
-    'Candidate-se aos cursos de curta duração da Associação Dream Tech. Candidatura online, documentos digitais e acompanhamento próximo.',
+    'Candidate-se aos cursos de curta duração da Associação APEC. Candidatura online, documentos digitais e acompanhamento próximo.',
 };
 
 async function carregarCursos(): Promise<Pick<
@@ -106,7 +106,7 @@ export default async function PaginaInicial() {
             <div className="animate-aparecer">
               <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3.5 py-1.5 text-xs font-medium text-blue-100">
                 <MapPin className="h-3.5 w-3.5" />
-                Associação Dream Tech · Maputo
+                Associação APEC · Maputo
               </span>
               <h1 className="mt-6 max-w-2xl text-4xl font-bold leading-[1.1] tracking-tight text-white sm:text-5xl lg:text-6xl">
                 Formação prática que abre portas.
